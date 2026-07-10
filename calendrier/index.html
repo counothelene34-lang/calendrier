@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SOGUASPHAR - Calendrier de l'Avent 2026</title>
+    <link rel="stylesheet" href="styles.css?v=api-sync-1">
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <img class="brand-logo" src="assets/logo-soguasphar.png" alt="SOGUASPHAR">
+        <span class="brand-campaign">Calendrier de l'Avent 2026</span>
+      </div>
+      <nav class="mode-switch" aria-label="Changer d'espace">
+        <button class="mode-button active" data-mode="labo">Portail laboratoire</button>
+        <button class="mode-button" data-mode="admin">Accès SOGUASPHAR</button>
+      </nav>
+    </header>
+
+    <main>
+      <section class="lab-entry" id="lab-entry">
+        <div class="entry-copy">
+          <p class="eyebrow">Accès partenaire</p>
+          <h1>Calendrier de l'Avent SOGUASPHAR 2026</h1>
+          <p>
+            Merci de renseigner votre laboratoire et l'email du contact avant
+            d'accéder à la présentation. Cela nous permet de confirmer que
+            l'invitation a bien été consultée.
+          </p>
+        </div>
+        <form class="entry-form" id="entry-form" autocomplete="off">
+          <label>
+            Nom du laboratoire
+            <input id="entry-lab-name" type="text" autocomplete="off" required>
+          </label>
+          <label>
+            Email du contact
+            <input id="entry-email" type="email" autocomplete="off" required>
+          </label>
+          <button class="primary-action hero-main-action" type="submit">Accéder à la présentation</button>
+        </form>
+      </section>
+
+      <section class="hero" id="public-hero">
+        <div class="hero-copy">
+          <p class="eyebrow">Opération réseau - 44 pharmacies</p>
+          <h1>Participez au Calendrier de l'Avent SOGUASPHAR 2026.</h1>
+          <p>
+            Chaque jour, un produit partenaire est mis en avant dans les pharmacies
+            du réseau et relayé auprès des patients. Une opération simple,
+            festive et visible, portée par les équipes officinales.
+          </p>
+          <div class="hero-actions">
+            <button class="primary-action hero-main-action" data-scroll-target="labo-view">Compléter ma participation</button>
+          </div>
+        </div>
+        <div class="poster-panel">
+          <img src="assets/calendrier-avent-2025.jpg" alt="Affiche Calendrier de l'Avent SOGUASPHAR 2025">
+        </div>
+      </section>
+
+      <section id="admin-view" class="view" data-view="admin">
+        <div class="admin-lock" id="admin-lock">
+          <div>
+            <p class="eyebrow">Espace réservé</p>
+            <h2>Mot de passe SOGUASPHAR</h2>
+            <p>Accès interne uniquement.</p>
+          </div>
+          <label>
+            Mot de passe
+            <input id="admin-password" type="password" autocomplete="current-password">
+          </label>
+          <button class="primary-action" id="unlock-admin" type="button">Entrer</button>
+          <p class="lock-error" id="lock-error" role="alert"></p>
+        </div>
+
+        <div class="admin-content locked" id="admin-content">
+        <div class="simple-admin-board">
+          <div class="simple-admin-heading" id="proposal-review-heading" hidden>
+            <div>
+              <p class="eyebrow">Proposition laboratoire</p>
+              <h2>Détail de la proposition</h2>
+            </div>
+            <span class="status wait" id="simple-status">En attente de réponse</span>
+            <button class="secondary-action" id="back-to-summary" type="button">Retour au tableau</button>
+          </div>
+
+          <div class="simple-review-grid" id="proposal-review-area" hidden>
+            <article class="simple-card">
+              <span>Proposition du labo</span>
+              <h3 id="admin-lab-name">Aucune réponse</h3>
+              <dl>
+                <div>
+                  <dt>Produit proposé</dt>
+                  <dd id="admin-product">En attente</dd>
+                </div>
+                <div>
+                  <dt>Quantité</dt>
+                  <dd id="admin-qty">-</dd>
+                </div>
+                <div>
+                  <dt>Livraison prévue</dt>
+                  <dd id="admin-delivery">À définir</dd>
+                </div>
+                <div>
+                  <dt>Email contact</dt>
+                  <dd id="admin-email">-</dd>
+                </div>
+              </dl>
+              <div id="admin-photo" class="admin-photo-block empty-photo">Aucune photo transmise</div>
+            </article>
+
+            <article class="simple-card decision-card">
+              <span>Décision SOGUASPHAR</span>
+              <h3>Que veux-tu faire ?</h3>
+              <div class="decision-actions">
+                <button class="primary-action" id="simple-approve" type="button">Valider</button>
+                <button class="secondary-action" id="simple-question" type="button">Poser une question</button>
+                <button class="secondary-action" id="simple-remind" type="button">Relancer</button>
+              </div>
+              <label>
+                Question au laboratoire
+                <textarea id="simple-question-text" rows="3"></textarea>
+              </label>
+              <p class="simple-help">Si tout est bon : Valider. Si une information manque : écrire la question puis cliquer sur Poser une question. Si aucun retour : Relancer.</p>
+              <div class="relance-draft" id="relance-draft" hidden>
+                <span>Email prêt à copier</span>
+                <dl>
+                  <div>
+                    <dt>Destinataire</dt>
+                    <dd id="relance-to">marie.d@bioderma.fr</dd>
+                  </div>
+                  <div>
+                    <dt>Objet</dt>
+                    <dd id="relance-subject">Relance - Calendrier de l'Avent SOGUASPHAR 2026</dd>
+                  </div>
+                </dl>
+                <textarea id="relance-body" rows="6" readonly></textarea>
+                <button class="secondary-action" id="copy-relance" type="button">Copier le message</button>
+              </div>
+            </article>
+          </div>
+
+          <div id="admin-table-page">
+          <div class="gift-tracker" aria-label="Suivi des cadeaux du calendrier">
+            <article>
+              <span>Objectif calendrier</span>
+              <strong><span id="gift-goal">21</span> cadeaux</strong>
+            </article>
+            <article>
+              <span>Cadeaux obtenus</span>
+              <strong id="gift-obtained">0</strong>
+            </article>
+            <article>
+              <span id="gift-remaining-label">Restant &agrave; trouver</span>
+              <strong id="gift-remaining">21</strong>
+            </article>
+          </div>
+
+          <div class="campaign-panel">
+            <div>
+              <p class="eyebrow">Base laboratoires</p>
+              <h3>Préparer les invitations</h3>
+              <p>Colle ici la liste des laboratoires au format : Laboratoire ; email. Une ligne par laboratoire.</p>
+            </div>
+            <textarea id="campaign-list" rows="4" placeholder="BIODERMA ; contact@laboratoire.fr&#10;NUXE ; contact@nuxe.fr"></textarea>
+            <button class="secondary-action" id="save-campaign-list" type="button">Ajouter au récapitulatif</button>
+          </div>
+
+          <div class="response-summary">
+            <p class="eyebrow">Récapitulatif des réponses laboratoires</p>
+            <table class="summary-table">
+              <thead>
+                <tr>
+                  <th>Laboratoire</th>
+                  <th>Email</th>
+                  <th>Proposition</th>
+                  <th>Quantité</th>
+                  <th>Livraison</th>
+                  <th>Photo</th>
+                  <th>Statut SOGUASPHAR</th>
+                  <th>Premier envoi / suivi</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr id="summary-empty-row">
+                  <td colspan="8">Aucun laboratoire ajouté pour le moment.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          </div>
+        </div>
+
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Espace SOGUASPHAR</p>
+            <h2>Pilotage des laboratoires</h2>
+          </div>
+          <button class="ghost-button" id="send-reminders">Relancer les non-répondants</button>
+        </div>
+
+        <div class="metric-grid">
+          <article class="metric">
+            <span>Invitations envoyées</span>
+            <strong id="metric-invited">0</strong>
+          </article>
+          <article class="metric">
+            <span>Présentation lue</span>
+            <strong id="metric-read">0</strong>
+          </article>
+          <article class="metric">
+            <span>Participations confirmées</span>
+            <strong id="metric-confirmed">0</strong>
+          </article>
+          <article class="metric">
+            <span>Cadeaux complets</span>
+            <strong id="metric-complete">0</strong>
+          </article>
+        </div>
+
+        <div class="workspace">
+          <aside class="filters" aria-label="Filtres laboratoires">
+            <label>
+              Rechercher
+              <input id="search" type="search" placeholder="Nom du labo, statut...">
+            </label>
+            <div class="filter-group">
+              <button class="filter active" data-filter="all">Tous</button>
+              <button class="filter" data-filter="non-repondu">À relancer</button>
+              <button class="filter" data-filter="confirme">Confirmés</button>
+              <button class="filter" data-filter="incomplet">Incomplets</button>
+            </div>
+            <div class="reminder-card">
+              <span>Prochaine vague</span>
+              <strong>15 juillet 2026</strong>
+              <p>Message personnalisé avec rappel des 44 cadeaux, visuels attendus et date limite.</p>
+            </div>
+          </aside>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Laboratoire</th>
+                  <th>Lecture</th>
+                  <th>Réponse</th>
+                  <th>Cadeau</th>
+                  <th>Quantité</th>
+                  <th>Livraison</th>
+                  <th>Validation</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="labs-table"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="admin-review">
+          <div>
+            <p class="eyebrow">Validation SOGUASPHAR</p>
+            <h3>Répondre au laboratoire</h3>
+            <p id="review-email">Sélectionne une ligne pour préparer une validation ou une question.</p>
+          </div>
+          <label>
+            Laboratoire à traiter
+            <select id="review-lab"></select>
+          </label>
+          <label>
+            Message ou question
+            <textarea id="review-message" rows="3"></textarea>
+          </label>
+          <div class="review-actions">
+            <button class="primary-action" id="approve-gift" type="button">Valider la fiche cadeau</button>
+            <button class="secondary-action" id="ask-question" type="button">Envoyer une question</button>
+          </div>
+        </div>
+        </div>
+      </section>
+
+      <section id="labo-view" class="view active" data-view="labo">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Espace partenaire prive</p>
+            <h2>Un formulaire simple, rassurant, confidentiel</h2>
+          </div>
+          <span class="secure-badge">Lien unique par laboratoire</span>
+        </div>
+
+        <div class="communication-flow">
+          <div class="flow-copy">
+            <p class="eyebrow">Communication incluse</p>
+            <h3>Votre marque au coeur d'un rendez-vous patient attendu.</h3>
+            <p>
+              Le Calendrier de l'Avent transforme votre partenariat en temps fort :
+              présence en officine, tirage au sort patient, contenus réseaux
+              sociaux et relais SOGUASPHAR.
+            </p>
+          </div>
+          <div class="flow-points" aria-label="Arguments essentiels de communication">
+            <article>
+              <strong>44 pharmacies</strong>
+              <span>animation en officine et mise en avant</span>
+            </article>
+            <article>
+              <strong>
+                <span class="social-icons" aria-label="Instagram et Facebook">
+                  <img class="social-logo" src="assets/instagram.svg" alt="Instagram">
+                  <img class="social-logo" src="assets/facebook.svg" alt="Facebook">
+                </span>
+                Réseaux sociaux
+              </strong>
+              <span>pharmacies participantes et comptes SOGUASPHAR</span>
+            </article>
+            <article>
+              <strong>
+                <img class="soguascard-mini" src="assets/soguascard-logo-light.png" alt="SOGUAS'card">
+                50 000 patients encartés
+              </strong>
+              <span>qui recevront la communication via la carte fidélité</span>
+            </article>
+          </div>
+          <div class="flow-visuals" aria-label="Exemples de l'opération">
+            <figure>
+              <img src="assets/proofs/preuve-03.png" alt="Affichage du calendrier en pharmacie">
+              <figcaption>Affichage en officine</figcaption>
+            </figure>
+            <figure>
+              <img src="assets/proofs/preuve-05.png" alt="Animation pharmacie pour le calendrier de l'Avent">
+              <figcaption>Animation en pharmacie</figcaption>
+            </figure>
+            <figure>
+              <img src="assets/proofs/preuve-11.png" alt="Patient gagnant lors d'un tirage au sort">
+              <figcaption>Remise au gagnant</figcaption>
+            </figure>
+            <figure>
+              <img src="assets/proofs/preuve-12.png" alt="Relais réseaux sociaux d'une pharmacie">
+              <figcaption>Relais réseaux sociaux</figcaption>
+            </figure>
+          </div>
+        </div>
+
+        <div class="labo-response-zone">
+          <div class="labo-layout">
+            <form class="labo-form" id="gift-form">
+            <label>
+              Laboratoire
+              <input id="selected-lab" type="text">
+            </label>
+            <label>
+              Email du contact
+              <input id="contact-email" type="email">
+            </label>
+            <div class="product-list" id="product-list">
+              <div class="product-item" data-product-item>
+                <div class="product-title">
+                  <strong>Produit 1</strong>
+                </div>
+                <label>
+                  Produit proposé
+                  <input id="gift-name" data-product-name type="text">
+                </label>
+                <label>
+                  Description produit en quelques mots
+                  <textarea id="gift-description" data-product-description rows="3" maxlength="140"></textarea>
+                  <span class="field-help">1 phrase courte, 140 caractères maximum. Elle pourra servir pour l'affiche ou les réseaux sociaux.</span>
+                  <span class="char-count" id="description-count">0/140</span>
+                </label>
+                <div class="form-grid">
+                  <label>
+                    Quantité confirmée
+                    <input id="gift-qty" data-product-qty type="number" min="0">
+                  </label>
+                  <label>
+                    Livraison prévue
+                    <input id="delivery-date" data-product-delivery type="date">
+                  </label>
+                </div>
+              </div>
+            </div>
+            <button class="secondary-action add-product-action" id="add-product" type="button">+ Ajouter un autre produit</button>
+            <div class="form-grid">
+              <label>
+                Photo du produit
+                <input id="gift-photo" type="file" accept="image/*">
+              </label>
+            </div>
+            <label class="checkline">
+              <input id="confirm-check" type="checkbox">
+              Je confirme la participation et l'envoi de 44 cadeaux minimum.
+            </label>
+            <div class="form-actions">
+              <button class="primary-action" type="submit">Enregistrer la réponse</button>
+              <button class="secondary-action danger-action" id="decline-participation" type="button">Refus de participation</button>
+            </div>
+            </form>
+
+            <aside class="preview-card example-preview">
+            <div class="preview-head">
+              <span class="status-pill" id="preview-status">En attente</span>
+              <span class="example-pill">Exemple</span>
+            </div>
+            <h3 id="preview-title">Aperçu de la fiche cadeau</h3>
+            <div class="gift-visual example-photo" id="gift-visual">
+              <span>Photo exemple</span>
+            </div>
+            <p id="preview-description">Le laboratoire ajoute ici son cadeau, sa photo, la quantité et la date de livraison.</p>
+            <dl>
+              <div>
+                <dt>Email</dt>
+                <dd id="preview-email">À compléter</dd>
+              </div>
+              <div>
+                <dt>Quantité</dt>
+                <dd id="preview-qty">44</dd>
+              </div>
+              <div>
+                <dt>Livraison</dt>
+                <dd id="preview-delivery">10/11/2026</dd>
+              </div>
+            </dl>
+            </aside>
+          </div>
+
+          <div class="lab-success" id="lab-success" hidden>
+            <div class="success-mark" id="success-title">Réponse envoyée</div>
+            <p id="success-message">Merci, votre retour a bien été transmis à SOGUASPHAR.</p>
+            <div class="lab-response-card" id="lab-response-summary"></div>
+            <button class="secondary-action" id="edit-response" type="button">Modifier ma réponse</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="app.js?v=gift-tracker-4"></script>
+  </body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "name": "calendrier-avent-soguasphar",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Portail laboratoire SOGUASPHAR pour le Calendrier de l'Avent 2026.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
