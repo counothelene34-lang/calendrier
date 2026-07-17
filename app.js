@@ -225,7 +225,7 @@ function applySharedState(state) {
 async function persistSharedState() {
   if (applyingSharedState) return;
   try {
-    const response = await fetch("/api/state", {
+    const response = await fetch("api/state", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(localStateSnapshot())
@@ -241,7 +241,7 @@ async function persistSharedState() {
 
 async function refreshSharedState() {
   try {
-    const response = await fetch("/api/state", { cache: "no-store" });
+    const response = await fetch("api/state", { cache: "no-store" });
     if (!response.ok) return false;
     applySharedState(await response.json());
     return true;
@@ -252,7 +252,7 @@ async function refreshSharedState() {
 
 async function deleteSharedLab(key) {
   try {
-    const response = await fetch(`/api/state?key=${encodeURIComponent(key)}`, { method: "DELETE" });
+    const response = await fetch(`api/state?key=${encodeURIComponent(key)}`, { method: "DELETE" });
     if (!response.ok) return false;
     applySharedState(await response.json());
     return true;
