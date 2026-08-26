@@ -1,100 +1,8 @@
-const labs = [
-  {
-    name: "Bioderma",
-    contact: "Marie D.",
-    email: "marie.d@bioderma.fr",
-    read: true,
-    response: "confirme",
-    gift: "Lait hydratant Atoderm",
-    description: "Un lait hydratant quotidien pour apaiser et nourrir les peaux sèches pendant les fêtes.",
-    qty: 44,
-    delivery: "2026-11-08",
-    complete: true,
-    review: "validé",
-    question: ""
-  },
-  {
-    name: "Nuxe",
-    contact: "Paul R.",
-    email: "paul.r@nuxe.fr",
-    read: true,
-    response: "incomplet",
-    gift: "Duo solaire parfumant",
-    description: "Un duo parfumé pour prolonger l'esprit vacances avec une routine sensorielle.",
-    qty: 44,
-    delivery: "",
-    complete: false,
-    review: "à vérifier",
-    question: "Pouvez-vous préciser la date de livraison prévue ?"
-  },
-  {
-    name: "Uriage",
-    contact: "Claire B.",
-    email: "claire.b@uriage.fr",
-    read: false,
-    response: "non-repondu",
-    gift: "",
-    description: "",
-    qty: 0,
-    delivery: "",
-    complete: false,
-    review: "en attente",
-    question: ""
-  },
-  {
-    name: "Mustela",
-    contact: "Equipe trade",
-    email: "trade@mustela.fr",
-    read: true,
-    response: "confirme",
-    gift: "Kit bébé voyage",
-    description: "Un kit pratique pour accompagner les soins bébé lors des déplacements de fin d'année.",
-    qty: 50,
-    delivery: "2026-10-28",
-    complete: true,
-    review: "validé",
-    question: ""
-  },
-  {
-    name: "SVR",
-    contact: "Anais L.",
-    email: "anais.l@svr.fr",
-    read: true,
-    response: "non-repondu",
-    gift: "",
-    description: "",
-    qty: 0,
-    delivery: "",
-    complete: false,
-    review: "en attente",
-    question: ""
-  },
-  {
-    name: "Saforelle",
-    contact: "Service marketing",
-    email: "marketing@saforelle.fr",
-    read: true,
-    response: "incomplet",
-    gift: "Soin lavant doux",
-    description: "Un soin lavant doux pour respecter l'équilibre intime au quotidien.",
-    qty: 30,
-    delivery: "2026-11-15",
-    complete: false,
-    review: "question envoyée",
-    question: "La quantité indiquée est de 30. Pouvez-vous confirmer si 44 cadeaux sont possibles ?"
-  }
-];
-
-let currentFilter = "all";
-
-const table = document.querySelector("#labs-table");
-const search = document.querySelector("#search");
 const selectedLab = document.querySelector("#selected-lab");
 const giftForm = document.querySelector("#gift-form");
 const entryForm = document.querySelector("#entry-form");
 const entryLabName = document.querySelector("#entry-lab-name");
 const entryEmail = document.querySelector("#entry-email");
-const reviewLab = document.querySelector("#review-lab");
 const toast = document.querySelector("#toast");
 const adminPassword = document.querySelector("#admin-password");
 const adminLock = document.querySelector("#admin-lock");
@@ -109,12 +17,6 @@ const GMAIL_SENDER = "noreplysogua@gmail.com";
 let applyingSharedState = false;
 const restoreKeysForNextPersist = new Set();
 let selectedPhoto = null;
-
-const statusLabels = {
-  "confirme": "Confirmé",
-  "incomplet": "À compléter",
-  "non-repondu": "Non répondu"
-};
 
 entryLabName.value = "";
 entryEmail.value = "";
@@ -222,7 +124,19 @@ function applySharedState(state) {
   applyingSharedState = false;
 }
 
-async function persistSharedState() {
+let persistQueue = Promise.resolve();
+
+// Les sauvegardes vers le serveur partent parfois en rafale (plusieurs écrans/onglets
+// qui enregistrent en même temps). Si deux envois partaient en parallèle, le plus lent
+// pouvait arriver après le plus rapide et effacer une validation toute fraîche avec des
+// données plus anciennes. On les met à la queue pour qu'un seul envoi soit en cours à la
+// fois : chaque envoi part avec l'état le plus à jour possible au moment de son tour.
+function persistSharedState() {
+  persistQueue = persistQueue.then(() => persistSharedStateNow()).catch(() => {});
+  return persistQueue;
+}
+
+async function persistSharedStateNow() {
   if (applyingSharedState) return;
   try {
     const response = await fetch("api/state", {
@@ -262,10 +176,15 @@ async function deleteSharedLab(key) {
 }
 
 function saveResponse(response) {
-  unmarkDeletedKey(labKey(response.labName, response.email));
-  localStorage.setItem("soguaAdventResponse", JSON.stringify(response));
+  // On horodate ici, au moment précis d'une VRAIE action, pour que le serveur puisse
+  // reconnaître cette version comme la plus récente et refuser qu'une copie plus
+  // ancienne (un onglet resté ouvert ailleurs) ne l'efface plus tard. Voir mergeState
+  // côté serveur (server.js).
+  const stamped = { ...response, updatedAt: Date.now() };
+  unmarkDeletedKey(labKey(stamped.labName, stamped.email));
+  localStorage.setItem("soguaAdventResponse", JSON.stringify(stamped));
   const responses = getSavedResponses();
-  responses[labKey(response.labName, response.email)] = response;
+  responses[labKey(stamped.labName, stamped.email)] = stamped;
   localStorage.setItem("soguaAdventResponses", JSON.stringify(responses));
   persistSharedState();
 }
@@ -291,11 +210,21 @@ function reconcileResponsesIntoCampaign() {
     if (isDeletedKey(key)) return;
     const index = items.findIndex((item) => labKey(item.labName, item.email) === key);
     if (index >= 0) {
-      items[index] = { ...items[index], ...response };
+      const merged = { ...items[index], ...response };
+      // Ne marquer "changé" (et donc renvoyer au serveur) que si la fusion modifie
+      // vraiment quelque chose. Avant, on renvoyait systématiquement dès qu'il existait
+      // au moins une réponse enregistrée — donc à CHAQUE rafraîchissement automatique
+      // (toutes les 2 secondes tant que le tableau de bord reste ouvert), même sans rien
+      // de neuf. Un onglet resté ouvert avec une copie un peu ancienne finissait alors
+      // par réécrire par-dessus une validation toute fraîche faite ailleurs.
+      if (JSON.stringify(merged) !== JSON.stringify(items[index])) {
+        items[index] = merged;
+        changed = true;
+      }
     } else {
       items.push(response);
+      changed = true;
     }
-    changed = true;
   });
   if (changed) saveCampaignLabs(items);
   return items;
@@ -435,7 +364,9 @@ function upsertCampaignLab(update) {
     delivery: update.delivery || "",
     status: update.status || "Premier envoi",
     products: update.products || [],
-    photo: update.photo || null
+    photo: update.photo || null,
+    // Horodatage de la VRAIE action en cours (même raison qu'expliqué dans saveResponse).
+    updatedAt: Date.now()
   };
 
   if (index >= 0) {
@@ -572,91 +503,6 @@ function showProposalWindow(item) {
 function formatDate(value) {
   if (!value) return "À définir";
   return new Intl.DateTimeFormat("fr-FR").format(new Date(`${value}T12:00:00`));
-}
-
-function statusClass(response) {
-  if (response === "confirme") return "ok";
-  if (response === "incomplet") return "wait";
-  return "risk";
-}
-
-function reviewClass(review) {
-  if (review === "validé") return "ok";
-  if (review === "question envoyée" || review === "à vérifier") return "wait";
-  return "risk";
-}
-
-function renderMetrics() {
-  document.querySelector("#metric-invited").textContent = labs.length;
-  document.querySelector("#metric-read").textContent = labs.filter((lab) => lab.read).length;
-  document.querySelector("#metric-confirmed").textContent = labs.filter((lab) => lab.response === "confirme").length;
-  document.querySelector("#metric-complete").textContent = labs.filter((lab) => lab.complete).length;
-}
-
-function filteredLabs() {
-  const term = search.value.trim().toLowerCase();
-  return labs.filter((lab) => {
-    const filterMatch =
-      currentFilter === "all" ||
-      lab.response === currentFilter ||
-      (currentFilter === "incomplet" && !lab.complete && lab.response !== "non-repondu");
-
-    const text = `${lab.name} ${lab.contact} ${lab.gift} ${statusLabels[lab.response]}`.toLowerCase();
-    return filterMatch && text.includes(term);
-  });
-}
-
-function renderTable() {
-  table.innerHTML = filteredLabs()
-    .map((lab, index) => {
-      const originalIndex = labs.indexOf(lab);
-      return `
-        <tr>
-          <td>
-            <div class="lab-name">${lab.name}</div>
-            <div class="muted">${lab.contact}</div>
-          </td>
-          <td><span class="status ${lab.read ? "ok" : "risk"}">${lab.read ? "Lu" : "Non lu"}</span></td>
-          <td><span class="status ${statusClass(lab.response)}">${statusLabels[lab.response]}</span></td>
-          <td>${lab.gift || "<span class=\"muted\">En attente</span>"}</td>
-          <td>${lab.qty || "<span class=\"muted\">-</span>"}</td>
-          <td>${formatDate(lab.delivery)}</td>
-          <td><span class="status ${reviewClass(lab.review)}">${lab.review}</span></td>
-          <td>
-            <div class="row-actions">
-              <button class="row-action" data-select-review="${originalIndex}">Traiter</button>
-              <button class="row-action" data-remind="${originalIndex}">Relancer</button>
-            </div>
-          </td>
-        </tr>
-      `;
-    })
-    .join("");
-
-  if (!table.innerHTML) {
-    table.innerHTML = `<tr><td colspan="8">Aucun laboratoire ne correspond à ce filtre.</td></tr>`;
-  }
-
-  document.querySelectorAll("[data-remind]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const lab = labs[Number(button.dataset.remind)];
-      showToast(`Relance préparée pour ${lab.name} à ${lab.email}.`);
-    });
-  });
-
-  document.querySelectorAll("[data-select-review]").forEach((button) => {
-    button.addEventListener("click", () => {
-      reviewLab.value = button.dataset.selectReview;
-      syncReviewPanel();
-      document.querySelector(".admin-review").scrollIntoView({ behavior: "smooth", block: "center" });
-    });
-  });
-}
-
-function renderLabOptions() {
-  reviewLab.innerHTML = labs
-    .map((lab, index) => `<option value="${index}">${lab.name}</option>`)
-    .join("");
 }
 
 function syncFormFromLab() {
@@ -809,12 +655,6 @@ function showLabForm() {
   document.querySelector(".labo-layout").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-function syncReviewPanel() {
-  const lab = labs[Number(reviewLab.value)];
-  document.querySelector("#review-email").textContent = `Notification prévue à ${lab.email}`;
-  document.querySelector("#review-message").value = lab.question || "";
-}
-
 function updatePreview() {
   const title = document.querySelector("#gift-name").value.trim() || "Lait hydratant Atoderm";
   const description = document.querySelector("#gift-description").value.trim() || "Un lait hydratant quotidien pour apaiser et nourrir les peaux sèches pendant les fêtes.";
@@ -872,11 +712,12 @@ function renderResponseSummary(response = getSavedResponse()) {
     } else {
       rows.unshift(responseRow);
     }
-    const savedIndex = campaignLabs.findIndex((item) => labKey(item.labName, item.email) === key);
-    if (savedIndex >= 0) {
-      campaignLabs[savedIndex] = { ...campaignLabs[savedIndex], ...responseRow };
-      saveCampaignLabs(campaignLabs);
-    }
+    // Remarque : on ne réécrit plus le récapitulatif ici. Cette fonction est aussi
+    // appelée automatiquement toutes les 2 secondes et au retour sur l'onglet ; si on
+    // sauvegardait à chaque fois, une fiche affichée avec des données un peu anciennes
+    // dans CE navigateur pouvait écraser une validation plus récente faite ailleurs.
+    // La vraie sauvegarde se fait déjà juste après chaque action réelle (proposition
+    // envoyée, validation, question, refus) via upsertCampaignLab.
   }
 
   if (!response || !selectedAdminKey) {
@@ -1058,11 +899,6 @@ entryForm.addEventListener("submit", (event) => {
   document.querySelector("#contact-email").value = email;
   const savedResponse = getSavedResponse();
 
-  labs[0].name = labName;
-  labs[0].email = email;
-  labs[0].read = true;
-  labs[0].response = "non-repondu";
-  labs[0].review = "en attente";
   upsertCampaignLab({
     labName,
     email,
@@ -1080,9 +916,6 @@ entryForm.addEventListener("submit", (event) => {
     showLabForm();
   }
 
-  renderMetrics();
-  renderTable();
-  syncReviewPanel();
   updatePreview();
   document.querySelector("#public-hero").scrollIntoView({ behavior: "smooth" });
   showToast("Identification enregistrée. Présentation ouverte.");
@@ -1122,16 +955,6 @@ document.querySelector("#save-campaign-list").addEventListener("click", () => {
   showToast("Liste ajoutée au récapitulatif.");
 });
 
-document.querySelectorAll(".filter").forEach((button) => {
-  button.addEventListener("click", () => {
-    document.querySelectorAll(".filter").forEach((item) => item.classList.remove("active"));
-    button.classList.add("active");
-    currentFilter = button.dataset.filter;
-    renderTable();
-  });
-});
-
-search.addEventListener("input", renderTable);
 ["#selected-lab", "#gift-name", "#gift-description", "#gift-qty", "#delivery-date", "#confirm-check", "#contact-email"].forEach((selector) => {
   document.querySelector(selector).addEventListener("input", () => {
     giftForm.classList.remove("example-filled");
@@ -1161,8 +984,6 @@ document.querySelector("#edit-response").addEventListener("click", () => {
   showLabForm();
 });
 
-reviewLab.addEventListener("change", syncReviewPanel);
-
 document.querySelector("#gift-photo").addEventListener("change", async (event) => {
   const file = event.target.files[0];
   if (!file) return;
@@ -1180,22 +1001,13 @@ document.querySelector("#gift-photo").addEventListener("change", async (event) =
 
 document.querySelector("#gift-form").addEventListener("submit", (event) => {
   event.preventDefault();
-  const lab = labs[0];
   const products = getProductsFromForm();
-  lab.name = selectedLab.value.trim() || lab.name;
-  lab.gift = productSummary(products);
-  lab.email = document.querySelector("#contact-email").value.trim();
-  lab.description = products[0]?.description || "";
-  lab.qty = quantitySummary(products);
-  lab.delivery = deliverySummary(products);
-  lab.read = true;
-  lab.response = document.querySelector("#confirm-check").checked ? "confirme" : "incomplet";
-  lab.complete = Boolean(lab.email && products.length && products.every((product) => product.name && product.description && product.qty >= 44 && product.delivery) && lab.response === "confirme");
-  lab.review = lab.complete ? "à vérifier" : "en attente";
+  const labName = selectedLab.value.trim();
+  const email = document.querySelector("#contact-email").value.trim();
 
   const response = {
-    labName: lab.name,
-    email: lab.email,
+    labName,
+    email,
     gift: productSummary(products),
     description: products[0]?.description || "",
     qty: quantitySummary(products),
@@ -1206,16 +1018,13 @@ document.querySelector("#gift-form").addEventListener("submit", (event) => {
   };
   const savedResponse = recordLabResponse(response);
 
-  renderMetrics();
-  renderTable();
-  syncReviewPanel();
   renderResponseSummary(savedResponse);
   showLabSuccess(savedResponse);
-  showToast(`Réponse de ${lab.name} enregistrée dans le suivi SOGUASPHAR.`);
+  showToast(`Réponse de ${labName} enregistrée dans le suivi SOGUASPHAR.`);
 });
 
 document.querySelector("#decline-participation").addEventListener("click", () => {
-  const labName = selectedLab.value.trim() || labs[0].name || "Laboratoire";
+  const labName = selectedLab.value.trim() || "Laboratoire";
   const email = document.querySelector("#contact-email").value.trim();
   const response = {
     labName,
@@ -1229,26 +1038,11 @@ document.querySelector("#decline-participation").addEventListener("click", () =>
     status: "Participation refusée"
   };
 
-  labs[0].name = labName;
-  labs[0].email = email;
-  labs[0].read = true;
-  labs[0].response = "non-repondu";
-  labs[0].complete = false;
-  labs[0].review = "refus";
-
   const savedResponse = recordLabResponse(response);
-  renderMetrics();
-  renderTable();
-  syncReviewPanel();
   renderResponseSummary(savedResponse);
   showLabSuccess(savedResponse);
   document.querySelector("#preview-status").textContent = "Participation refusée";
   showToast(`Refus de participation enregistré pour ${labName}.`);
-});
-
-document.querySelector("#send-reminders").addEventListener("click", () => {
-  const count = labs.filter((lab) => lab.response === "non-repondu").length;
-  showToast(`${count} relances prêtes pour les laboratoires sans réponse.`);
 });
 
 document.querySelector("#unlock-admin").addEventListener("click", () => {
@@ -1268,28 +1062,6 @@ adminPassword.addEventListener("keydown", (event) => {
   if (event.key === "Enter") {
     document.querySelector("#unlock-admin").click();
   }
-});
-
-document.querySelector("#approve-gift").addEventListener("click", () => {
-  const lab = labs[Number(reviewLab.value)];
-  lab.review = "validé";
-  lab.question = "";
-  document.querySelector("#review-message").value = "";
-  renderTable();
-  showToast(`Fiche cadeau validée. Email de confirmation prêt pour ${lab.email}.`);
-});
-
-document.querySelector("#ask-question").addEventListener("click", () => {
-  const lab = labs[Number(reviewLab.value)];
-  const message = document.querySelector("#review-message").value.trim();
-  if (!message) {
-    showToast("Ajoute une question avant de répondre au laboratoire.");
-    return;
-  }
-  lab.review = "question envoyée";
-  lab.question = message;
-  renderTable();
-  showToast(`Question prête à envoyer à ${lab.email}.`);
 });
 
 document.querySelector("#simple-approve").addEventListener("click", () => {
@@ -1419,11 +1191,7 @@ window.setInterval(async () => {
 async function initApp() {
   await refreshSharedState();
   migrateLastResponseIntoSummary();
-  renderMetrics();
-  renderLabOptions();
   syncFormFromLab();
-  syncReviewPanel();
-  renderTable();
   renderResponseSummary();
 
   const proposalKey = new URLSearchParams(window.location.search).get("proposal");

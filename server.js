@@ -43,32 +43,54 @@ function writeState(state) {
   fs.writeFileSync(statePath, JSON.stringify(state, null, 2), "utf8");
 }
 
+// Un navigateur peut renvoyer un instantané complet un peu ancien (onglet resté ouvert,
+// pas encore rafraîchi) EN MÊME TEMPS qu'un autre vient d'enregistrer une modification
+// toute fraîche pour le même laboratoire (ex : une validation). Sans repère de fraîcheur,
+// le dernier arrivé écrasait bêtement l'autre, même s'il était périmé — c'est ce qui
+// faisait "disparaître" des validations. Chaque fiche/réponse porte donc un horodatage
+// `updatedAt` posé par le navigateur au moment de la VRAIE action ; on ne laisse une fiche
+// reçue remplacer celle déjà connue que si elle est au moins aussi récente.
+function isFresherOrEqual(candidate, existing) {
+  return (Number(candidate?.updatedAt) || 0) >= (Number(existing?.updatedAt) || 0);
+}
+
 function mergeState(current, incoming) {
   const incomingDeleted = new Set((incoming.deletedKeys || []).map((key) => String(key).trim().toLowerCase()).filter(Boolean));
   const deletedKeys = new Set([...(current.deletedKeys || []), ...incomingDeleted]);
   const restoreKeys = new Set((incoming.restoreKeys || []).map((key) => String(key).trim().toLowerCase()).filter(Boolean));
-  const responses = { ...(current.responses || {}), ...(incoming.responses || {}) };
-  const byKey = new Map();
 
   restoreKeys.forEach((key) => {
     if (!incomingDeleted.has(key)) deletedKeys.delete(key);
   });
 
-  [...(current.campaignLabs || []), ...(incoming.campaignLabs || [])].forEach((item) => {
-    const key = labKey(item);
-    if (deletedKeys.has(key)) return;
+  // 1) Réponses labo, fusionnées par clé avec la règle de fraîcheur ci-dessus.
+  const responses = { ...(current.responses || {}) };
+  Object.entries(incoming.responses || {}).forEach(([key, response]) => {
     if (!key) return;
-    byKey.set(key, { ...(byKey.get(key) || {}), ...item });
+    const existing = responses[key];
+    if (!existing || isFresherOrEqual(response, existing)) {
+      responses[key] = { ...(existing || {}), ...response };
+    }
+  });
+  Object.keys(responses).forEach((key) => {
+    if (deletedKeys.has(key)) delete responses[key];
   });
 
-  Object.entries(responses).forEach(([key, response]) => {
-    if (!key) return;
-    if (deletedKeys.has(key)) {
-      delete responses[key];
-      return;
+  // 2) Récapitulatif des laboratoires, même règle. On applique dans l'ordre : l'existant,
+  // puis les nouveautés reçues, puis les réponses connues (qui peuvent compléter une fiche)
+  // — à chaque étape, une entrée plus ancienne que ce qu'on a déjà ne remplace rien.
+  const byKey = new Map();
+  const applyItem = (item) => {
+    const key = labKey(item);
+    if (!key || deletedKeys.has(key)) return;
+    const existing = byKey.get(key);
+    if (!existing || isFresherOrEqual(item, existing)) {
+      byKey.set(key, { ...(existing || {}), ...item });
     }
-    byKey.set(key, { ...(byKey.get(key) || {}), ...response });
-  });
+  };
+  (current.campaignLabs || []).forEach(applyItem);
+  (incoming.campaignLabs || []).forEach(applyItem);
+  Object.entries(responses).forEach(([key, response]) => applyItem({ ...response, email: response.email || key }));
 
   return {
     campaignLabs: [...byKey.values()],
@@ -87,6 +109,19 @@ function send(res, status, body, type = "application/json; charset=utf-8") {
     "Access-Control-Allow-Headers": "Content-Type"
   });
   res.end(body);
+}
+
+// Plusieurs sauvegardes peuvent arriver presque en même temps (plusieurs onglets/appareils).
+// Sans précaution, deux écritures qui se chevauchent peuvent se marcher dessus : la seconde
+// lit le fichier avant que la première ait fini d'écrire, puis réécrit par-dessus avec des
+// données plus anciennes — une validation toute fraîche disparaît alors sans raison visible.
+// On met en file les lectures/écritures de l'état pour qu'une seule opération de ce type
+// s'exécute à la fois, quel que soit le nombre d'envois simultanés.
+let stateQueue = Promise.resolve();
+function withStateLock(task) {
+  const result = stateQueue.then(task, task);
+  stateQueue = result.then(() => {}, () => {});
+  return result;
 }
 
 function readBody(req) {
@@ -125,8 +160,13 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "PUT") {
       try {
         const incoming = JSON.parse(await readBody(req) || "{}");
-        const merged = mergeState(readState(), incoming);
-        writeState(merged);
+        // Lire l'état actuel + fusionner + écrire doit se faire d'un bloc, sans qu'une
+        // autre sauvegarde ne s'intercale au milieu (voir withStateLock plus haut).
+        const merged = await withStateLock(() => {
+          const m = mergeState(readState(), incoming);
+          writeState(m);
+          return m;
+        });
         send(res, 200, JSON.stringify(merged));
       } catch (error) {
         send(res, 400, JSON.stringify({ error: error.message }));
@@ -137,14 +177,17 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "DELETE") {
       const url = new URL(req.url, `http://${req.headers.host}`);
       const key = String(url.searchParams.get("key") || "").trim().toLowerCase();
-      const current = readState();
-      if (key) {
-        current.campaignLabs = (current.campaignLabs || []).filter((item) => labKey(item) !== key);
-        if (current.responses) delete current.responses[key];
-        if (current.lastResponse && labKey(current.lastResponse) === key) current.lastResponse = null;
-        current.deletedKeys = [...new Set([...(current.deletedKeys || []), key])];
-        writeState(current);
-      }
+      const current = await withStateLock(() => {
+        const state = readState();
+        if (key) {
+          state.campaignLabs = (state.campaignLabs || []).filter((item) => labKey(item) !== key);
+          if (state.responses) delete state.responses[key];
+          if (state.lastResponse && labKey(state.lastResponse) === key) state.lastResponse = null;
+          state.deletedKeys = [...new Set([...(state.deletedKeys || []), key])];
+          writeState(state);
+        }
+        return state;
+      });
       send(res, 200, JSON.stringify(current));
       return;
     }
