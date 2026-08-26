@@ -92,6 +92,18 @@ function localStateSnapshot() {
   };
 }
 
+// Deux onglets/fenêtres du même navigateur (ex : le tableau de bord ET une fenêtre de
+// proposition ouverte à côté) PARTAGENT le même espace de stockage local. Si le tableau
+// se rafraîchit tout seul pendant qu'une validation vient JUSTE d'être écrite localement
+// mais n'a pas encore fini d'être envoyée au serveur, une lecture du serveur un peu moins
+// à jour peut écraser cette validation toute fraîche AVANT même qu'elle ne parte — elle
+// disparaît alors sans qu'aucune erreur ne soit jamais vue. On applique donc ici la MÊME
+// règle de fraîcheur que le serveur (voir mergeState dans server.js) : une donnée reçue du
+// serveur ne remplace jamais, dans ce navigateur, une donnée locale plus récente.
+function isFresherOrEqual(candidate, existing) {
+  return (Number(candidate?.updatedAt) || 0) >= (Number(existing?.updatedAt) || 0);
+}
+
 function applySharedState(state) {
   if (!state) return;
   applyingSharedState = true;
@@ -101,15 +113,29 @@ function applySharedState(state) {
 
   const byKey = new Map();
   if (Array.isArray(state.campaignLabs)) {
-    [...getCampaignLabs(), ...state.campaignLabs].forEach((item) => {
+    getCampaignLabs().forEach((item) => {
       const key = labKey(item.labName, item.email);
-      if (key && !deleted.has(key)) byKey.set(key, { ...(byKey.get(key) || {}), ...item });
+      if (key) byKey.set(key, item);
+    });
+    state.campaignLabs.forEach((item) => {
+      const key = labKey(item.labName, item.email);
+      if (!key || deleted.has(key)) return;
+      const existing = byKey.get(key);
+      if (!existing || isFresherOrEqual(item, existing)) {
+        byKey.set(key, { ...(existing || {}), ...item });
+      }
     });
     localStorage.setItem("soguaCampaignLabs", JSON.stringify([...byKey.values()]));
   }
 
   if (state.responses && typeof state.responses === "object") {
-    const responses = { ...getSavedResponses(), ...state.responses };
+    const responses = { ...getSavedResponses() };
+    Object.entries(state.responses).forEach(([key, response]) => {
+      const existing = responses[key];
+      if (!existing || isFresherOrEqual(response, existing)) {
+        responses[key] = { ...(existing || {}), ...response };
+      }
+    });
     Object.keys(responses).forEach((key) => {
       if (deleted.has(key)) delete responses[key];
     });
@@ -117,7 +143,10 @@ function applySharedState(state) {
   }
 
   if (state.lastResponse && !deleted.has(labKey(state.lastResponse.labName, state.lastResponse.email))) {
-    localStorage.setItem("soguaAdventResponse", JSON.stringify(state.lastResponse));
+    const localLast = getSavedResponse();
+    if (!localLast || isFresherOrEqual(state.lastResponse, localLast)) {
+      localStorage.setItem("soguaAdventResponse", JSON.stringify(state.lastResponse));
+    }
   } else if (state.lastResponse === null || deleted.has(labKey(getSavedResponse()?.labName, getSavedResponse()?.email))) {
     localStorage.removeItem("soguaAdventResponse");
   }
@@ -132,12 +161,18 @@ let persistQueue = Promise.resolve();
 // données plus anciennes. On les met à la queue pour qu'un seul envoi soit en cours à la
 // fois : chaque envoi part avec l'état le plus à jour possible au moment de son tour.
 function persistSharedState() {
-  persistQueue = persistQueue.then(() => persistSharedStateNow()).catch(() => {});
-  return persistQueue;
+  // Chaque appel doit pouvoir dire à SON appelant si SON envoi a bien réussi (pour ne
+  // jamais annoncer "Validé" si ça n'a pas atteint le serveur) — tout en gardant les
+  // envois strictement dans l'ordre. Le résultat de cet appel précis vient de sa propre
+  // exécution ; la file d'attente elle-même ne retient jamais un échec (une erreur ne
+  // doit jamais bloquer les sauvegardes suivantes).
+  const result = persistQueue.then(() => persistSharedStateNow(), () => persistSharedStateNow());
+  persistQueue = result.then(() => {}, () => {});
+  return result;
 }
 
 async function persistSharedStateNow() {
-  if (applyingSharedState) return;
+  if (applyingSharedState) return true;
   try {
     const response = await fetch("api/state", {
       method: "PUT",
@@ -147,9 +182,14 @@ async function persistSharedStateNow() {
     if (response.ok) {
       restoreKeysForNextPersist.clear();
       applySharedState(await response.json());
+      return true;
     }
+    return false;
   } catch {
-    // Static fallback: localStorage still works when the API server is not running.
+    // Le serveur n'a pas pu être contacté (coupure réseau, etc.) : la sauvegarde reste
+    // seulement locale sur cet appareil. On le signale à l'appelant pour ne jamais
+    // annoncer un succès qui n'a pas vraiment eu lieu côté serveur.
+    return false;
   }
 }
 
@@ -186,7 +226,7 @@ function saveResponse(response) {
   const responses = getSavedResponses();
   responses[labKey(stamped.labName, stamped.email)] = stamped;
   localStorage.setItem("soguaAdventResponses", JSON.stringify(responses));
-  persistSharedState();
+  return persistSharedState();
 }
 
 function recordLabResponse(response) {
@@ -240,7 +280,12 @@ function migrateLastResponseIntoSummary() {
     responses[key] = response;
     localStorage.setItem("soguaAdventResponses", JSON.stringify(responses));
   }
-  upsertCampaignLab(response);
+  // (Avant, un upsertCampaignLab(response) ici re-timbrait une fiche avec l'heure
+  // actuelle à CHAQUE chargement de page, même sans action réelle — juste parce que
+  // "response" est la dernière réponse globale du site, pas forcément liée à cette
+  // page. Un simple rechargement pouvait ainsi faire gagner une vieille donnée sur une
+  // validation plus récente. reconcileResponsesIntoCampaign() suffit à tout fusionner
+  // proprement, sans jamais fabriquer un horodatage qui ne correspond à aucune vraie action.)
   reconcileResponsesIntoCampaign();
 }
 
@@ -344,7 +389,7 @@ function resizePhoto(file) {
 function saveCampaignLabs(items) {
   const deleted = new Set(getDeletedKeys());
   localStorage.setItem("soguaCampaignLabs", JSON.stringify(items.filter((item) => !deleted.has(labKey(item.labName, item.email)))));
-  persistSharedState();
+  return persistSharedState();
 }
 
 function labKey(labName, email) {
@@ -374,8 +419,7 @@ function upsertCampaignLab(update) {
   } else {
     items.push(next);
   }
-  saveCampaignLabs(items);
-  return items;
+  return saveCampaignLabs(items);
 }
 
 function openGmailDraft(email, subject, body) {
@@ -457,18 +501,26 @@ function updateCampaignStatus(item, status) {
 }
 
 function activeAdminResponse() {
-  const saved = getSavedResponse();
-  if (saved && (!selectedAdminKey || labKey(saved.labName, saved.email) === selectedAdminKey)) {
-    return saved;
+  // Une fenêtre de proposition ouverte sait TOUJOURS quel laboratoire elle regarde
+  // (selectedAdminKey). On va chercher SA fiche précisément par cette clé, plutôt que
+  // de risquer de récupérer "la toute dernière réponse enregistrée sur tout le site" —
+  // qui peut appartenir à un tout autre laboratoire si quelqu'un d'autre a soumis ou
+  // modifié sa proposition entre-temps (c'est ce qui pouvait faire "rater" une validation).
+  if (selectedAdminKey) {
+    return getCampaignLabs().find((item) => labKey(item.labName, item.email) === selectedAdminKey) || null;
   }
-  return getCampaignLabs().find((item) => labKey(item.labName, item.email) === selectedAdminKey) || null;
+  return getSavedResponse();
 }
 
-function persistAdminResponse(response) {
-  const saved = getSavedResponse();
-  const merged = { ...saved, ...response };
+async function persistAdminResponse(response) {
+  // On complète avec la fiche déjà connue de CE MÊME laboratoire (jamais avec "la
+  // dernière réponse du site", qui peut être celle d'un tout autre laboratoire et
+  // contaminerait cette fiche avec des informations qui ne lui appartiennent pas).
+  const key = labKey(response.labName, response.email);
+  const existing = getSavedResponses()[key] || getCampaignLabs().find((item) => labKey(item.labName, item.email) === key) || {};
+  const merged = { ...existing, ...response };
   saveResponse(merged);
-  upsertCampaignLab(merged);
+  return upsertCampaignLab(merged);
 }
 
 function showAdminTablePage() {
@@ -1065,20 +1117,33 @@ adminPassword.addEventListener("keydown", (event) => {
   }
 });
 
-document.querySelector("#simple-approve").addEventListener("click", () => {
-  const status = document.querySelector("#simple-status");
-  status.textContent = "Validé";
-  status.className = "status ok";
+document.querySelector("#simple-approve").addEventListener("click", async () => {
   const response = activeAdminResponse();
-  if (response) {
-    response.status = "Validé";
-    persistAdminResponse(response);
-    renderResponseSummary(response);
+  if (!response) {
+    showToast("Aucune proposition à valider ici.");
+    return;
   }
-  showToast("Proposition validée. Le tableau est mis à jour.");
+  response.status = "Validé";
+  // On n'affiche "Validé" que si le serveur a VRAIMENT confirmé l'enregistrement —
+  // avant, le site l'annonçait tout de suite, même quand ça n'avait pas abouti côté
+  // serveur (coupure réseau...), ce qui donnait une fausse impression de succès.
+  const button = document.querySelector("#simple-approve");
+  button.disabled = true;
+  let ok = await persistAdminResponse(response);
+  if (!ok) ok = await persistAdminResponse(response); // un deuxième essai avant d'alerter
+  button.disabled = false;
+  if (ok) {
+    const status = document.querySelector("#simple-status");
+    status.textContent = "Validé";
+    status.className = "status ok";
+    renderResponseSummary(response);
+    showToast("Proposition validée. Le tableau est mis à jour.");
+  } else {
+    showToast("⚠️ Impossible d'enregistrer sur le serveur (connexion coupée ?). Rien n'a été validé — réessaie dans un instant.");
+  }
 });
 
-document.querySelector("#simple-question").addEventListener("click", () => {
+document.querySelector("#simple-question").addEventListener("click", async () => {
   const message = document.querySelector("#simple-question-text").value.trim();
   if (!message) {
     showToast("Écris la question avant de l'envoyer au laboratoire.");
@@ -1086,10 +1151,12 @@ document.querySelector("#simple-question").addEventListener("click", () => {
   }
   const response = activeAdminResponse();
   const email = response?.email || document.querySelector("#admin-email").textContent;
+  let saved = true;
   if (response) {
     response.status = "En attente";
     response.question = message;
-    persistAdminResponse(response);
+    saved = await persistAdminResponse(response);
+    if (!saved) saved = await persistAdminResponse(response);
     renderResponseSummary(response);
   }
   const subject = "Retour SOGUASPHAR - Calendrier de l'Avent 2026";
@@ -1117,18 +1184,24 @@ document.querySelector("#simple-question").addEventListener("click", () => {
   document.querySelector("#relance-body").value = body;
   document.querySelector("#relance-draft").hidden = false;
   openGmailDraft(email, subject, body);
-  showToast("Email de question ouvert dans Gmail, prêt à envoyer.");
+  showToast(saved
+    ? "Email de question ouvert dans Gmail, prêt à envoyer."
+    : "Email ouvert dans Gmail, mais ⚠️ l'enregistrement sur le serveur a échoué (connexion coupée ?) — réessaie dans un instant.");
 });
 
-document.querySelector("#simple-remind").addEventListener("click", () => {
-  const status = document.querySelector("#simple-status");
-  status.textContent = "Relance prête";
-  status.className = "status risk";
+document.querySelector("#simple-remind").addEventListener("click", async () => {
   const response = activeAdminResponse();
+  let saved = true;
   if (response) {
     response.status = "En attente";
-    persistAdminResponse(response);
+    saved = await persistAdminResponse(response);
+    if (!saved) saved = await persistAdminResponse(response);
     renderResponseSummary(response);
+  }
+  if (saved) {
+    const status = document.querySelector("#simple-status");
+    status.textContent = "Relance prête";
+    status.className = "status risk";
   }
   const email = response?.email || "marie.d@bioderma.fr";
   const subject = "Relance - Calendrier de l'Avent SOGUASPHAR 2026";
@@ -1138,7 +1211,9 @@ document.querySelector("#simple-remind").addEventListener("click", () => {
   document.querySelector("#relance-body").value = body;
   document.querySelector("#relance-draft").hidden = false;
   openGmailDraft(email, subject, body);
-  showToast("Email de relance ouvert dans Gmail, prêt à envoyer.");
+  showToast(saved
+    ? "Email de relance ouvert dans Gmail, prêt à envoyer."
+    : "Email ouvert dans Gmail, mais ⚠️ l'enregistrement sur le serveur a échoué (connexion coupée ?) — réessaie dans un instant.");
 });
 
 document.querySelector("#back-to-summary").addEventListener("click", () => {
