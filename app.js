@@ -482,7 +482,8 @@ function showAdminTablePage() {
 function showProposalPage(item) {
   const proposalUrl = new URL(window.location.href);
   proposalUrl.searchParams.set("proposal", labKey(item.labName, item.email));
-  window.open(proposalUrl.toString(), "_blank", "noopener");
+  const opened = window.open(proposalUrl.toString(), "_blank", "noopener");
+  if (!opened) window.location.href = proposalUrl.toString();
 }
 
 function showProposalWindow(item) {
@@ -497,7 +498,7 @@ function showProposalWindow(item) {
   document.querySelector("#proposal-review-heading").hidden = false;
   document.querySelector("#proposal-review-area").hidden = false;
   document.querySelector("#relance-draft").hidden = true;
-  renderResponseSummary(getSavedResponse());
+  renderResponseSummary(item);
 }
 
 function formatDate(value) {
