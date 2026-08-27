@@ -126,12 +126,20 @@ function withStateLock(task) {
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
-    let body = "";
+    // Important : on accumule les morceaux bruts (Buffer) et on ne les convertit en texte
+    // qu'une fois TOUT reçu. Une grosse fiche (avec une photo en pièce jointe) arrive en
+    // plusieurs paquets réseau ; si on convertissait chaque paquet en texte séparément
+    // (`body += chunk`), un accent coupé pile à la frontière entre deux paquets se
+    // transformait en caractères bizarres ("Validé" -> "Valid��") — un jour sur deux,
+    // selon où tombait la coupure. Concaténer les Buffers d'abord règle ça.
+    const chunks = [];
+    let length = 0;
     req.on("data", (chunk) => {
-      body += chunk;
-      if (body.length > 5_000_000) reject(new Error("Payload too large"));
+      chunks.push(chunk);
+      length += chunk.length;
+      if (length > 5_000_000) reject(new Error("Payload too large"));
     });
-    req.on("end", () => resolve(body));
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
     req.on("error", reject);
   });
 }
