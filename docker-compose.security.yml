@@ -1,0 +1,10 @@
+# PROPOSITION NON APPLIQUÉE : maintenance privée temporaire du Calendrier.
+# Conséquence : le lien public et ses API retournent 403 aux visiteurs externes.
+# Ne supprime ni n'altère aucune donnée. Accès SSH au serveur conservé.
+# Reprise publique seulement après ajout d'une authentification et de droits
+# distinguant lecture, réponse d'un laboratoire et administration/suppression.
+services:
+  app:
+    labels:
+      - "traefik.http.routers.calendrierdelavent.middlewares=calendrierdelavent-sp,calendrierdelavent-private-review"
+      - "traefik.http.middlewares.calendrierdelavent-private-review.ipallowlist.sourcerange=127.0.0.1/32,::1/128"

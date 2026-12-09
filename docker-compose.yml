@@ -17,7 +17,8 @@ services:
       - "traefik.http.routers.calendrierdelavent.entrypoints=websecure"
       - "traefik.http.routers.calendrierdelavent.tls.certresolver=le"
       - "traefik.http.middlewares.calendrierdelavent-sp.stripprefix.prefixes=/calendrierdelavent"
-      - "traefik.http.routers.calendrierdelavent.middlewares=calendrierdelavent-sp"
+      - "traefik.http.routers.calendrierdelavent.middlewares=calendrierdelavent-sp,calendrierdelavent-private-review"
+      - "traefik.http.middlewares.calendrierdelavent-private-review.ipallowlist.sourcerange=127.0.0.1/32,::1/128"
       - "traefik.http.services.calendrierdelavent.loadbalancer.server.port=4199"
 
 networks:
